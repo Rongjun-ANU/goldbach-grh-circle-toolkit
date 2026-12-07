@@ -386,9 +386,13 @@ class DistillKnowledgeTest(unittest.TestCase):
             )
 
             discovered = DK.discover_attempt_documents(root)
+            resolved_root = root.resolve()
             rel_pairs = [
-                (d.relative_to(root).as_posix(), s.relative_to(root).as_posix() if s else None)
-                for d, s in discovered
+                (
+                    doc.relative_to(resolved_root).as_posix(),
+                    shard.relative_to(resolved_root).as_posix() if shard else None,
+                )
+                for doc, shard in discovered
             ]
             self.assertEqual(
                 rel_pairs,

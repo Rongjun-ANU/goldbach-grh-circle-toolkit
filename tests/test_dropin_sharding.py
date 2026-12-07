@@ -166,7 +166,7 @@ class DropinShardingTest(unittest.TestCase):
         def fake_run(cmd, *, cwd, env, capture_output, text, encoding=None, errors=None):
             self.assertEqual(encoding, "utf-8")
             self.assertEqual(errors, "replace")
-            self.assertEqual(cwd, project)
+            self.assertEqual(cwd, project.resolve())
             if "-o" in cmd:
                 out_olean = Path(cmd[cmd.index("-o") + 1])
                 # Like Lean, the mock writes the output without creating its parent.
