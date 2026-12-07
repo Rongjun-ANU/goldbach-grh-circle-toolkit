@@ -91,14 +91,13 @@ theorem cyclic_convolution_energy_le (f g : ZMod q → ℂ) {B : ℝ}
   convert hbound using 1
   ring
 
-theorem local_energy_le_of_sum_convolutions {ι : Type*}
+private theorem local_norm_le_of_sum_convolutions {ι : Type*}
     (R : Finset ι) (S : Finset (ZMod q)) (F : ZMod q → ℂ)
     (f g : ι → ZMod q → ℂ) (B : ι → ℝ)
     (hsum : ∀ n ∈ S, F n = ∑ j ∈ R, cyclicConvolution (f j) (g j) n)
     (hB : ∀ j ∈ R, 0 ≤ B j)
     (hFourier : ∀ j ∈ R, ∀ t, ‖ZMod.dft (f j) t‖ ≤ B j) :
-    (∑ n ∈ S, Complex.normSq (F n)) ≤
-      (∑ j ∈ R, B j ^ 2) * ∑ j ∈ R, ∑ n : ZMod q, Complex.normSq (g j n) := by
+    ‖energyVector (restrictSignal S F)‖ ≤ ∑ j ∈ R, B j * ‖energyVector (g j)‖ := by
   classical
   let row := fun j => energyVector (restrictSignal S (cyclicConvolution (f j) (g j)))
   have hvector : energyVector (restrictSignal S F) = ∑ j ∈ R, row j := by
@@ -114,10 +113,18 @@ theorem local_energy_le_of_sum_convolutions {ι : Type*}
     exact (Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ S)
       (fun n _ _ => Complex.normSq_nonneg _)).trans
       (cyclic_convolution_energy_le (f j) (g j) (hFourier j hj))
-  have hnorm : ‖energyVector (restrictSignal S F)‖ ≤
-      ∑ j ∈ R, B j * ‖energyVector (g j)‖ := by
-    rw [hvector]
-    exact (norm_sum_le R row).trans (Finset.sum_le_sum hrow)
+  rw [hvector]
+  exact (norm_sum_le R row).trans (Finset.sum_le_sum hrow)
+
+theorem local_energy_le_of_sum_convolutions {ι : Type*}
+    (R : Finset ι) (S : Finset (ZMod q)) (F : ZMod q → ℂ)
+    (f g : ι → ZMod q → ℂ) (B : ι → ℝ)
+    (hsum : ∀ n ∈ S, F n = ∑ j ∈ R, cyclicConvolution (f j) (g j) n)
+    (hB : ∀ j ∈ R, 0 ≤ B j)
+    (hFourier : ∀ j ∈ R, ∀ t, ‖ZMod.dft (f j) t‖ ≤ B j) :
+    (∑ n ∈ S, Complex.normSq (F n)) ≤
+      (∑ j ∈ R, B j ^ 2) * ∑ j ∈ R, ∑ n : ZMod q, Complex.normSq (g j n) := by
+  have hnorm := local_norm_le_of_sum_convolutions R S F f g B hsum hB hFourier
   calc
     _ = ‖energyVector (restrictSignal S F)‖ ^ 2 := (restricted_norm_sq S F).symm
     _ ≤ (∑ j ∈ R, B j * ‖energyVector (g j)‖) ^ 2 :=
@@ -128,6 +135,48 @@ theorem local_energy_le_of_sum_convolutions {ι : Type*}
 
 def summandDifference (S A : Finset (ZMod q)) : Finset (ZMod q) :=
   Finset.image₂ (· - ·) S A
+
+private theorem convolution_eq_sum_on_window {ι : Type*} [DecidableEq ι]
+    (R : Finset ι) (S : Finset (ZMod q)) (A : ι → Finset (ZMod q))
+    (f g : ZMod q → ℂ)
+    (hpartition : ∀ a, ∑ j ∈ R, restrictSignal (A j) f a = f a) :
+    ∀ n ∈ S, cyclicConvolution f g n = ∑ j ∈ R,
+      cyclicConvolution (restrictSignal (A j) f) (restrictSignal (summandDifference S (A j)) g) n := by
+  classical
+  let frow := fun j => restrictSignal (A j) f
+  let grow := fun j => restrictSignal (summandDifference S (A j)) g
+  change ∀ n ∈ S, cyclicConvolution f g n = ∑ j ∈ R, cyclicConvolution (frow j) (grow j) n
+  intro n hn
+  unfold cyclicConvolution
+  rw [Finset.sum_comm]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  rw [← hpartition a, Finset.sum_mul]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  by_cases ha : a ∈ A j
+  · have hx : n - a ∈ summandDifference S (A j) :=
+      Finset.mem_image₂.mpr ⟨n, hn, a, ha, rfl⟩
+    simp [frow, grow, restrictSignal, ha, hx]
+  · simp [frow, grow, restrictSignal, ha]
+
+/-- Keep the second signal's energy on each reflected cell separately.
+A summand cell contributes zero when the second signal vanishes on its reflected cell. -/
+theorem local_convolution_energy_le_of_cell_energies {ι : Type*} [DecidableEq ι]
+    (R : Finset ι) (S : Finset (ZMod q)) (A : ι → Finset (ZMod q))
+    (f g : ZMod q → ℂ) (B : ι → ℝ)
+    (hpartition : ∀ a, ∑ j ∈ R, restrictSignal (A j) f a = f a)
+    (hB : ∀ j ∈ R, 0 ≤ B j)
+    (hFourier : ∀ j ∈ R, ∀ t, ‖ZMod.dft (restrictSignal (A j) f) t‖ ≤ B j) :
+    (∑ n ∈ S, Complex.normSq (cyclicConvolution f g n)) ≤
+      (∑ j ∈ R, B j * Real.sqrt (∑ x ∈ summandDifference S (A j), Complex.normSq (g x))) ^ 2 := by
+  have hnorm := local_norm_le_of_sum_convolutions R S (cyclicConvolution f g)
+    (fun j => restrictSignal (A j) f) (fun j => restrictSignal (summandDifference S (A j)) g) B
+    (convolution_eq_sum_on_window R S A f g hpartition) hB hFourier
+  have henergy := pow_le_pow_left₀ (norm_nonneg _) hnorm 2
+  rw [restricted_norm_sq] at henergy
+  have hrow (j : ι) : ‖energyVector (restrictSignal (summandDifference S (A j)) g)‖ =
+      Real.sqrt (∑ x ∈ summandDifference S (A j), Complex.normSq (g x)) := by
+    rw [← restricted_norm_sq, Real.sqrt_sq (norm_nonneg _)]
+  simpa only [hrow] using henergy
 
 /-- Localize one input to summand blocks and bound the other by their
 overlap multiplicity after reflection across the output window. -/
@@ -144,18 +193,8 @@ theorem local_convolution_energy_le_of_short_summand_bounds {ι : Type*} [Decida
   let frow := fun j => restrictSignal (A j) f
   let grow := fun j => restrictSignal (summandDifference S (A j)) g
   have hsum : ∀ n ∈ S, cyclicConvolution f g n =
-      ∑ j ∈ R, cyclicConvolution (frow j) (grow j) n := by
-    intro n hn
-    unfold cyclicConvolution
-    rw [Finset.sum_comm]
-    refine Finset.sum_congr rfl fun a _ => ?_
-    rw [← hpartition a, Finset.sum_mul]
-    refine Finset.sum_congr rfl fun j _ => ?_
-    by_cases ha : a ∈ A j
-    · have hx : n - a ∈ summandDifference S (A j) :=
-        Finset.mem_image₂.mpr ⟨n, hn, a, ha, rfl⟩
-      simp [frow, grow, restrictSignal, ha, hx]
-    · simp [frow, grow, restrictSignal, ha]
+      ∑ j ∈ R, cyclicConvolution (frow j) (grow j) n :=
+    convolution_eq_sum_on_window R S A f g hpartition
   have hg : (∑ j ∈ R, ∑ n : ZMod q, Complex.normSq (grow j n)) ≤
       (K : ℝ) * ∑ n : ZMod q, Complex.normSq (g n) := by
     rw [Finset.sum_comm, Finset.mul_sum]
